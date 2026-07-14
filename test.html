@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>S-AES Test Runner</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #e8ecf4; padding: 2rem; }
+        h1 { color: #38bdf8; }
+        .pass { color: #34d399; }
+        .fail { color: #fb7185; font-weight: bold; }
+        .summary { margin-top: 1.5rem; padding: 1rem; background: rgba(56,189,248,.08); border-radius: 8px; font-size: 1.1rem; }
+        pre { font-family: 'Consolas', monospace; font-size: .9rem; line-height: 1.7; }
+    </style>
+</head>
+<body>
+    <h1>S-AES Test Runner</h1>
+    <pre id="output"></pre>
+    <div class="summary" id="summary"></div>
+
+    <!-- Load dependencies in order -->
+    <script src="js/constants.js"></script>
+    <script src="js/utils.js"></script>
+    <script src="js/gf.js"></script>
+    <script src="js/saes.js"></script>
+
+    <script>
+        var out = document.getElementById('output');
+        var passed = 0, failed = 0;
+
+        function log(msg, cls) {
+            var span = document.createElement('span');
+            span.className = cls || '';
+            span.textContent = msg + '\n';
+            out.appendChild(span);
+        }
+
+        function assert(condition, name) {
+            if (condition) { log('  ✅ PASS: ' + name, 'pass'); passed++; }
+            else { log('  ❌ FAIL: ' + name, 'fail'); failed++; }
+        }
+
+        // ── GF Arithmetic ──
+        log('\n── GF(2^4) Arithmetic ──');
+        assert(gfAdd(5, 3) === 6, 'gfAdd(5,3) = 6');
+        assert(gfAdd(0, 0) === 0, 'gfAdd(0,0) = 0');
+        assert(gfAdd(15, 15) === 0, 'gfAdd(15,15) = 0');
+        assert(gfMul(1, 7) === 7, 'gfMul(1,7) = 7 (identitas)');
+        assert(gfMul(0, 9) === 0, 'gfMul(0,9) = 0');
+        assert(gfMul(4, 4) === 3, 'gfMul(4,4) = 3 (x²·x² = x⁴ mod x⁴+x+1 = x+1)');
+        assert(gfMul(2, 8) === 3, 'gfMul(2,8) = 3');
+
+        // ── S-Box Consistency ──
+        log('\n── S-Box ↔ Inverse S-Box ──');
+        var sboxOk = true;
+        for (var i = 0; i < 16; i++) {
+            if (INV_SBOX[SBOX[i]] !== i) { sboxOk = false; log('  ❌ INV_SBOX[SBOX['+i+']] ≠ '+i, 'fail'); }
+        }
+        assert(sboxOk, 'INV_SBOX[SBOX[i]] == i untuk semua i');
+
+        // ── MixColumns Identity ──
+        log('\n── MixColumns × InvMixColumns = Identity ──');
+        var mixOk = true;
+        for (var r = 0; r < 2; r++) {
+            for (var c = 0; c < 2; c++) {
+                var v = 0;
+                for (var k = 0; k < 2; k++) v = gfAdd(v, gfMul(MIX_MATRIX[r][k], INV_MIX_MATRIX[k][c]));
+                if (v !== (r === c ? 1 : 0)) mixOk = false;
+            }
+        }
+        assert(mixOk, 'MIX × INV_MIX = Identity di GF(2^4)');
+
+        // ── Utilities ──
+        log('\n── Konversi Utilities ──');
+        assert(validateBinary16('1010101010101010') === true, 'validateBinary16 valid');
+        assert(validateBinary16('10101010') === false, 'validateBinary16 terlalu pendek');
+        assert(validateBinary16('101010101010101a') === false, 'validateBinary16 non-biner');
+        assert(binaryToHex('1010110111001000') === 'ADC8', 'binaryToHex = ADC8');
+        assert(nibbleToInt('1010') === 10, 'nibbleToInt 1010 = 10');
+        assert(intToNibble(10) === '1010', 'intToNibble 10 = 1010');
+
+        // ── Roundtrip Tests ──
+        log('\n── Roundtrip: decrypt(encrypt(P, K), K) == P ──');
+        var tests = [
+            { name:'TC1', pt:'1101011100101000', key:'0100101011110101' },
+            { name:'TC2', pt:'1010011100111011', key:'1010011100111011' },
+            { name:'TC3', pt:'0110111101101011', key:'1010011100111011' },
+            { name:'TC4 (all 0)', pt:'0000000000000000', key:'0000000000000000' },
+            { name:'TC5 (all 1)', pt:'1111111111111111', key:'1111111111111111' },
+        ];
+
+        tests.forEach(function(tc) {
+            var enc = encryptSAES(tc.pt, tc.key);
+            var dec = decryptSAES(enc.ciphertext, tc.key);
+            var ok = dec.plaintext === tc.pt;
+            assert(ok, tc.name + ': PT=' + tc.pt + ' → CT=' + enc.ciphertext + ' (' + enc.ciphertextHex + ') → Dec=' + dec.plaintext);
+            if (!ok) log('    Expected: ' + tc.pt + ', Got: ' + dec.plaintext, 'fail');
+        });
+
+        // ── Summary ──
+        var total = passed + failed;
+        document.getElementById('summary').innerHTML =
+            '<strong>Total: ' + total + '</strong> | ' +
+            '<span class="pass">✅ Passed: ' + passed + '</span> | ' +
+            (failed > 0 ? '<span class="fail">❌ Failed: ' + failed + '</span>' : '<span class="pass">❌ Failed: 0</span>');
+    </script>
+</body>
+</html>
